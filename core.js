@@ -38,8 +38,8 @@ export function nearDay(day) {
 export function span(min) {
   const m = Math.max(0, Math.round(min));
   const h = Math.floor(m / 60);
-  if (!h) return `${m} min`;
-  return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
+  if (!h) return `${m}\u00a0min`;
+  return m % 60 ? `${h}\u00a0h\u00a0${m % 60}\u00a0min` : `${h}\u00a0h`;
 }
 export const dayToInput = (day) => {
   const d = toDate(day * DAY);
@@ -75,12 +75,11 @@ export function blank() {
     me: {
       sex: 'unspecified', age: '', ft: '', inch: '', lb: '', goalLb: '', goal: 'lose', experience: 'beginner',
       gear: ['dumbbells', 'bench', 'arm_machine', 'treadmill'], workouts: 3, gymHome: true, gymTravel: 5, afterShift: true,
-      sleepHours: 8, bedtime: 1380, commute: 25, avoid: [], vegetarian: false, limits: [],
-      soda: 'Soda', sodasWork: 1, sodasOff: 1, sodaKcal: 150,
-      store: '', storeMinutes: 10, topUp: '',
+      sleepHours: 8, bedtime: 1380, commute: 25, early: 0, ready: 45, change: 10, limits: [], skip: [],
       walks: false, walkMinutes: 35, walkTravel: 0, walkPlace: '',
-      snack: false, cannabis: false, effort: false, small: false, smallFrom: null, smallUntil: null,
-      disliked: [], skip: [],
+      soda: 'Coke', sodaKcal: 150, quick: ['Egg McMuffin', 'Burger and fries', 'Chicken sandwich', 'Turkey sandwich', 'Pizza'], places: [],
+      cannabis: false, effort: false, small: false, smallFrom: null, smallUntil: null,
+      why: ['', '', ''],
     },
     rotation: { type: 'panama', first: monday(dayOf(now())), start: 1140, end: 420, title: 'Work' },
     edits: {},
@@ -88,13 +87,36 @@ export function blank() {
     past: {},
     recent: [],
     done: {},
-    sodas: {},
+    log: [], // everything eaten: { id, at, text, name, amount, kcal, protein }
+    custom: [], // calories you set yourself: { name, kcal, protein }
+    todos: [], // your own list: { id, text, doneAt }
+    ticks: {},
     water: {},
+    good: {},
+    lateSaid: null, // the day the late caffeine note was shown
     weighIns: [],
-    bought: {},
     sets: {},
     weights: {},
+    rough: {},
+    shirt: [],
+    flags: {},
   };
+}
+
+/** Blocks the planner makes. Older versions also planned meals and errands. */
+const PLANNED = new Set(['sleep', 'nap', 'workout', 'walk']);
+
+/** Saved data in today's shape, without the parts older versions left behind. */
+export function adopt(saved) {
+  const base = blank();
+  const keep = (from, into) => Object.fromEntries(Object.keys(into).map((k) => [k, from?.[k] ?? into[k]]));
+  const next = { ...keep(saved, base), startedAt: saved.startedAt ?? null };
+  next.me = keep(saved.me, base.me);
+  next.rotation = keep(saved.rotation, base.rotation);
+  next.past = Object.fromEntries(Object.entries(next.past).filter(([, b]) => PLANNED.has(b.kind)));
+  next.recent = next.recent.filter((b) => PLANNED.has(b.kind));
+  next.done = Object.fromEntries(Object.entries(next.done).filter(([, d]) => PLANNED.has(d.kind)));
+  return next;
 }
 
 export let S = blank();
@@ -102,10 +124,7 @@ export let S = blank();
 export function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY));
-    if (saved?.v === 1) {
-      const base = blank();
-      S = { ...base, ...saved, me: { ...base.me, ...saved.me }, rotation: { ...base.rotation, ...saved.rotation } };
-    }
+    if (saved?.v === 1) S = adopt(saved);
   } catch { /* start fresh if the saved data can't be read */ }
 }
 export function save() {
@@ -184,19 +203,23 @@ export async function startEngine() {
   wasm = instance.exports;
 }
 
-export function runEngine(request) {
-  const bytes = new TextEncoder().encode(JSON.stringify(request));
+/** Send JSON to the Rust engine and read its JSON answer. */
+function ask(work, question) {
+  const bytes = new TextEncoder().encode(JSON.stringify(question));
   const at = wasm.sf_alloc(bytes.length);
   new Uint8Array(wasm.memory.buffer, at, bytes.length).set(bytes);
-  const out = wasm.sf_plan(at, bytes.length);
+  const out = wasm[work](at, bytes.length);
   wasm.sf_free(at, bytes.length);
   const size = new DataView(wasm.memory.buffer).getUint32(out, true);
   const text = new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, out + 4, size));
   wasm.sf_free(out, size + 4);
   const reply = JSON.parse(text);
   if (reply.error) throw new Error(reply.error);
-  return reply.plan;
+  return reply;
 }
+
+/** What is in "mcmuffin and a dr pepper". */
+export const readFood = (text) => ask('sf_log', { text, custom: S.custom, places: S.me.places });
 
 const LB = 0.45359237;
 export const kgOf = (lb) => lb * LB;
@@ -233,33 +256,29 @@ export function request(t = now()) {
       sleep_minutes: Math.round(Number(m.sleepHours) * 60),
       bedtime: m.bedtime,
       commute_minutes: Number(m.commute),
-      vegetarian: m.vegetarian,
-      avoid: m.avoid,
+      arrive_early_minutes: Number(m.early),
+      ready_minutes: Number(m.ready),
+      change_minutes: m.gymHome ? Number(m.change) : 0,
       limits: m.limits,
-      disliked_recipes: m.disliked,
       skip_exercises: m.skip,
       pace_by_effort: m.effort,
-      small_meals_from: m.small ? m.smallFrom : null,
-      small_meals_until: m.small ? m.smallUntil : null,
-      planned_snack: m.snack || m.cannabis,
-      shop_minutes: Math.round(60 + 2 * Number(m.storeMinutes)),
+      gentle_from: m.small ? m.smallFrom : null,
+      gentle_until: m.small ? m.smallUntil : null,
       walk_minutes: m.walks ? Number(m.walkMinutes) : 0,
       walk_travel_minutes: Number(m.walkTravel),
-      sodas_work: Number(m.sodasWork),
-      sodas_off: Number(m.sodasOff),
-      soda_kcal: Number(m.sodaKcal),
     },
   };
 }
-
-const PLANNED = new Set(['sleep', 'nap', 'meal', 'workout', 'walk', 'stretch', 'grocery', 'prep']);
 
 /** Rebuild the plan. Anything already started is kept exactly as it was. */
 export function replan() {
   const t = now();
   for (const b of S.recent) if (b.start < t) S.past[b.id] = b;
+  // Checked off early and then undone: let it move with the plan again.
+  for (const [id, b] of Object.entries(S.past)) if (b.start > t && !S.done[id]) delete S.past[id];
   for (const [id, b] of Object.entries(S.past)) if (b.start < t - 60 * DAY) delete S.past[id];
-  const plan = runEngine(request(t));
+  S.log = S.log.filter((x) => x.at > t - 400 * DAY);
+  const { plan } = ask('sf_plan', request(t));
   S.recent = plan.blocks.filter((b) => PLANNED.has(b.kind));
   save();
   return plan;

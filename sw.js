@@ -1,6 +1,6 @@
 // Keeps the app working with no signal. Bump VERSION with every release.
-const VERSION = 'shiftfit-1';
-const FILES = ['./', 'index.html', 'app.css', 'app.js', 'core.js', 'forms.js', 'figures.js', 'orders.js', 'share.js', 'chart.js', 'engine.wasm', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const VERSION = 'shiftfit-3';
+const FILES = ['./', 'index.html', 'app.css', 'app.js', 'art.js', 'core.js', 'forms.js', 'figures.js', 'log.js', 'share.js', 'chart.js', 'engine.wasm', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));

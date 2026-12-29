@@ -178,6 +178,8 @@ function between(a, b, t) {
 const wrap = (f, inner, label) => `<svg viewBox="0 0 200 136" role="img" aria-label="${label}" class="fig">
   ${f.prop || ''}<path class="floor" d="M8 129h184"/><g>${inner}</g></svg>`;
 
+/** The finish position on its own, for a list. */
+export const thumb = (id) => (F[id] ? wrap(F[id], draw(F[id], F[id].b ?? F[id].a), '') : '');
 export const hasFigure = (id) => id in F;
 export const figureIds = () => Object.keys(F);
 

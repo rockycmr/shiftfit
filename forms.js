@@ -17,6 +17,7 @@ const input = (d, path, label, { type = 'text', kind = type, help = '', extra = 
   return `<label class="field"><span>${label}</span><input type="${type}" data-bind="${path}" data-kind="${kind}" value="${esc(v)}" ${extra}>${help ? `<small>${help}</small>` : ''}</label>`;
 };
 const number = (d, path, label, o = {}) => input(d, path, label, { ...o, type: 'text', kind: 'number', extra: `inputmode="decimal" autocomplete="off" ${o.extra || ''}` });
+const lines = (d, path, label, help, rows = 6) => `<label class="field"><span>${label}</span><textarea data-bind="${path}" data-kind="lines" rows="${rows}" autocapitalize="off" autocorrect="off" spellcheck="false">${esc((get(d, path) ?? []).join('\n'))}</textarea><small>${help}</small></label>`;
 const pick = (d, path, label, options, help = '') => `<fieldset><legend>${label}</legend><div class="picks">${options.map(([v, name]) =>
   `<label><input type="radio" name="${path}" data-bind="${path}" data-kind="pick" value="${v}" ${String(get(d, path)) === String(v) ? 'checked' : ''}><span>${name}</span></label>`).join('')}</div>${help ? `<small>${help}</small>` : ''}</fieldset>`;
 const many = (d, path, label, options, help = '') => `<fieldset><legend>${label}</legend><div class="picks">${options.map(([v, name]) =>
@@ -42,16 +43,17 @@ export const STEPS = {
   },
   work: {
     title: 'Your shifts',
-    lead: 'Everything else gets planned around these. You can change any single shift later.',
+    lead: 'Gym and sleep get planned around these. You can change any single shift later.',
     html: (d) => `
       <label class="field"><span>Rotation</span><select data-bind="rotation.type" data-kind="text">${Object.entries(ROTATIONS).map(([k, r]) => `<option value="${k}" ${d.rotation.type === k ? 'selected' : ''}>${r.name}</option>`).join('')}</select></label>
       <div class="two">${input(d, 'rotation.start', 'Shift starts', { type: 'time' })}${input(d, 'rotation.end', 'Shift ends', { type: 'time' })}</div>
       ${input(d, 'rotation.first', 'First day of the rotation', { type: 'date', help: 'For Panama 2-2-3, pick the Monday of the week you work Monday and Tuesday.' })}
-      ${number(d, 'me.commute', 'Drive to work, minutes', { help: 'Use a slower-than-usual day.' })}
+      <div class="two">${number(d, 'me.commute', 'Drive to work, minutes')}${number(d, 'me.early', 'Minutes early you get there')}</div>
+      ${number(d, 'me.ready', 'Minutes from waking up to leaving', { help: 'Shower included.' })}
       <div class="two">${number(d, 'me.sleepHours', 'Sleep goal, hours')}${input(d, 'me.bedtime', 'Bedtime on days off', { type: 'time' })}</div>`,
     check: (d) => {
       if (d.rotation.first == null || d.rotation.start == null || d.rotation.end == null) return 'Fill in the shift times and the first day.';
-      return Number.isFinite(Number(d.me.commute)) ? '' : 'Enter your drive in minutes.';
+      return ['commute', 'early', 'ready'].every((k) => Number(d.me[k]) >= 0) ? '' : 'Use plain numbers for the minutes.';
     },
   },
   gym: {
@@ -59,41 +61,42 @@ export const STEPS = {
     lead: 'Workouts only use what you have.',
     html: (d) => `
       ${pick(d, 'me.gymHome', 'Where is it?', [['true', 'Where I live'], ['false', 'Somewhere else']])}
-      ${number(d, 'me.gymTravel', 'Minutes to get there')}
+      <div class="two">${number(d, 'me.gymTravel', 'Minutes to get there')}<div data-show="me.gymHome" ${d.me.gymHome ? '' : 'hidden'}>${number(d, 'me.change', 'Minutes to change')}</div></div>
       ${many(d, 'me.gear', 'What does it have?', [['dumbbells', 'Dumbbells'], ['bench', 'Barbell bench press'], ['arm_machine', 'Cable or arm machine'], ['treadmill', 'Treadmill'], ['bike', 'Bike']])}
       ${pick(d, 'me.workouts', 'Workouts a week', [2, 3, 4, 5].map((n) => [n, n]))}
       ${pick(d, 'me.experience', 'Lifting experience', [['beginner', 'New to it'], ['intermediate', 'Some'], ['advanced', 'A lot']])}
-      ${toggle(d, 'me.afterShift', 'Train right after night shifts', 'Before you sit down. Only booked when 7 hours of sleep still fit.')}
-      ${toggle(d, 'me.walks', 'Plan walks on days off', 'In daylight, around your errands.')}
+      ${toggle(d, 'me.afterShift', 'Train right after night shifts', 'Home, change, go. Only booked when 7 hours of sleep still fit.')}
+      ${toggle(d, 'me.walks', 'Plan walks on days off', 'Any time before dark.')}
       <div data-show="me.walks" ${d.me.walks ? '' : 'hidden'}>${input(d, 'me.walkPlace', 'Where do you like to walk?', { extra: 'placeholder="Optional"' })}<div class="two">${number(d, 'me.walkMinutes', 'Minutes walking')}${number(d, 'me.walkTravel', 'Minutes to get there')}</div></div>
       ${many(d, 'me.limits', 'Go easy on', [['back', 'Back'], ['knees', 'Knees'], ['shoulders', 'Shoulders']], 'Leaves out exercises that load that area.')}`,
     check: () => '',
   },
   food: {
     title: 'Food and drinks',
-    lead: 'These shape your meals and grocery list.',
+    lead: 'No meal plan. You type what you had, and it counts down from your calories for the day, midnight to midnight.',
     html: (d) => `
-      ${many(d, 'me.avoid', 'Never include', [['dairy', 'Dairy'], ['egg', 'Eggs'], ['fish', 'Fish'], ['shellfish', 'Shellfish'], ['nuts', 'Nuts'], ['gluten', 'Gluten'], ['soy', 'Soy'], ['sesame', 'Sesame'], ['pork', 'Pork'], ['beef', 'Beef'], ['poultry', 'Poultry']])}
-      ${toggle(d, 'me.vegetarian', 'Vegetarian')}
-      <div class="two">${input(d, 'me.soda', 'Your soda')}${number(d, 'me.sodaKcal', 'Calories in one', { help: 'Use 0 for Zero.' })}</div>
-      <div class="two">${number(d, 'me.sodasWork', 'On work days')}${number(d, 'me.sodasOff', 'On days off')}</div>
-      <p class="soft small">These come out of your daily calories, so you can keep them.</p>
-      ${toggle(d, 'me.snack', 'Plan a late snack', 'Filling, portioned and already counted, for when the munchies hit.')}
-      <div class="two">${input(d, 'me.store', 'Weekly store')}${number(d, 'me.storeMinutes', 'Drive there, minutes')}</div>
-      ${input(d, 'me.topUp', 'Store for quick top-ups', { extra: 'placeholder="Optional"' })}`,
-    check: (d) => (['sodasWork', 'sodasOff', 'sodaKcal', 'storeMinutes'].every((k) => Number(d.me[k]) >= 0) ? '' : 'Use plain numbers for drinks and minutes.'),
+      <div class="two">${input(d, 'me.soda', 'Your drink')}${number(d, 'me.sodaKcal', 'Calories in one', { help: 'Use 0 for Zero.' })}</div>
+      ${lines(d, 'me.quick', 'One-tap foods', 'One per line, the way you would say it.')}
+      ${lines(d, 'me.places', 'Places you order from', 'One per line, for local spots. Then "wings from the corner bar" only counts the wings.', 3)}`,
+    check: (d) => (Number(d.me.sodaKcal) >= 0 ? '' : 'Use a plain number for the calories in your drink.'),
+  },
+  why: {
+    title: 'Your reasons',
+    lead: 'In your own words. One shows up on your Today screen, and they never leave this phone.',
+    html: (d) => ['The big one', 'Another', 'One more'].map((n, i) => input(d, `me.why.${i}`, n, { extra: `maxlength="90" ${i ? 'placeholder="Optional"' : 'placeholder="Feel good in my clothes"'}` })).join(''),
+    check: () => '',
   },
   health: {
     title: 'Health settings',
     lead: 'Turn on what applies. These change the plan, stay on this phone, and never replace advice from your prescriber or pharmacist.',
     html: (d) => `
       ${toggle(d, 'me.effort', 'I take a medicine that slows my heart rate', 'Beta blockers do. Workouts go by effort, with longer warm-ups and cool-downs.')}
-      ${toggle(d, 'me.small', 'I take a medicine that lowers my appetite', 'GLP-1 medicines do. Meals get smaller and protein comes first, with a gentler deficit.')}
+      ${toggle(d, 'me.small', 'I take a medicine that lowers my appetite', 'GLP-1 medicines do. Your calories come down more slowly on these dates.')}
       <div class="two" data-show="me.small" ${d.me.small ? '' : 'hidden'}>${input(d, 'me.smallFrom', 'First day', { type: 'date' })}${input(d, 'me.smallUntil', 'Last day', { type: 'date' })}</div>
-      ${toggle(d, 'me.cannabis', 'I use cannabis', 'Adds the late snack and a reminder to keep it after the gym and your meal.')}`,
+      ${toggle(d, 'me.cannabis', 'I use cannabis', 'Adds a reminder to save it for after the gym.')}`,
     check: (d) => {
       const m = d.me;
-      if (m.small && (m.smallFrom == null || m.smallUntil == null)) return 'Pick the first and last day for smaller meals.';
+      if (m.small && (m.smallFrom == null || m.smallUntil == null)) return 'Pick the first and last day.';
       return m.small && m.smallUntil < m.smallFrom ? 'The last day is before the first day.' : '';
     },
   },
@@ -107,6 +110,7 @@ export function bind(draft, el) {
   if (kind === 'number') v = v.trim();
   if (kind === 'time') v = inputToMin(v);
   if (kind === 'date') v = inputToDay(v);
+  if (kind === 'lines') v = v.split('\n').map((x) => x.trim()).filter(Boolean);
   if (kind === 'bool') v = el.checked;
   if (kind === 'pick' && (v === 'true' || v === 'false')) v = v === 'true';
   if (kind === 'many') {

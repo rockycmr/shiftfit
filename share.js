@@ -1,4 +1,4 @@
-// Getting things out of the app: calendar file, backup file and plain text.
+// Getting things out of the app: calendar file and backup file.
 import { toDate, now, dayToInput, dayOf } from './core.js';
 
 const two = (n) => String(n).padStart(2, '0');
@@ -27,7 +27,7 @@ function fold(line) {
 }
 
 /** Minutes of warning before each kind of block. */
-const ALERT = { workout: 30, walk: 15, sleep: 30, nap: 10, meal: 0, grocery: 30, prep: 15 };
+const ALERT = { workout: 30, sleep: 30, nap: 10, event: 60 };
 
 export function calendarText(blocks, title, detail) {
   const utc = new Date().toISOString().replace(/[-:]|\.\d+/g, '');
@@ -79,22 +79,5 @@ export async function readBackup(file) {
     return data?.v === 1 && data.me && data.rotation ? data : null;
   } catch {
     return null;
-  }
-}
-
-export async function shareText(title, text) {
-  if (navigator.share) {
-    try {
-      await navigator.share({ title, text });
-      return 'Shared';
-    } catch (e) {
-      if (e.name === 'AbortError') return 'Canceled';
-    }
-  }
-  try {
-    await navigator.clipboard.writeText(text);
-    return 'List copied';
-  } catch {
-    return "Couldn't copy the list";
   }
 }
